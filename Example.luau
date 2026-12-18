@@ -1,5 +1,4 @@
--- Matcha UI example. Replace USERNAME/REPOSITORY with your GitHub details.
-local SOURCE_URL = "https://raw.githubusercontent.com/USERNAME/REPOSITORY/main/Source.luau"
+localURCE_ SOURL = "YOUR_RAW_GITHUB_SOURCE_URL"
 local MatchaUI = loadstring(game:HttpGet(SOURCE_URL))()
 
 local Window = MatchaUI:CreateWindow({
