@@ -1,4 +1,4 @@
-# Matcha UI
+# Matcha UI, but in LUA.
 
 A compact executor-oriented Roblox Luau UI library with a two-level navigation system: **Sections → Tabs → Controls**.
 
@@ -18,7 +18,7 @@ A compact executor-oriented Roblox Luau UI library with a two-level navigation s
 ### Import Matcha in your own script
 
 ```lua
-local MatchaUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/USERNAME/REPOSITORY/main/Source.luau"))()
+local MatchaUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Discoslua334/MatchaButInLua/refs/heads/main/Source.luau"))()
 
 local Window = MatchaUI:CreateWindow({
     Name = "My Hub"
