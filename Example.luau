@@ -9,7 +9,7 @@
     This example loads the library first, then builds the five-section demo.
 ]=]
 
-local SOURCE_URL = "https://raw.githubusercontent.com/USERNAME/REPOSITORY/main/Source.luau"
+local SOURCE_URL = "loadstring(game:HttpGet(https://raw.githubusercontent.com/Discoslua334/MatchaButInLua/refs/heads/main/Source.luau))()"
 
 local success, MatchaUI = pcall(function()
     local source = game:HttpGet(SOURCE_URL)
