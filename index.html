@@ -66,14 +66,15 @@ footer{border-top:1px solid var(--line);margin-top:60px;padding-top:18px;color:v
 
   <h2 id="installation">Installation</h2>
   <ol>
-    <li>Create a <b>ModuleScript</b> in <code>ReplicatedStorage</code>, name it <code>MatchaUI</code>, and paste in <code>Source.luau</code>.</li>
-    <li>Create a <b>LocalScript</b> in <code>StarterPlayer &gt; StarterPlayerScripts</code>.</li>
-    <li>Paste in <code>Example.luau</code>, then press Play.</li>
+    <li>Upload <code>Source.luau</code> to GitHub and copy its <b>Raw</b> URL.</li>
+    <li>Replace <code>SOURCE_URL</code> in <code>Example.luau</code> with that raw URL.</li>
+    <li>Run <code>Example.luau</code> in an executor that supports HTTP requests and <code>loadstring</code>.</li>
   </ol>
-  <p class="note">The library is designed for Roblox Studio LocalScripts. It does not use <code>loadstring</code> or executor-only APIs.</p>
+  <p class="note">This build is executor-oriented. It tries <code>gethui()</code>, then <code>CoreGui</code>, then <code>PlayerGui</code>. Executor compatibility varies.</p>
 
   <h2 id="navigation">Navigation model</h2>
-  <pre>local Window = Matcha:CreateWindow({ Name = "MATCHA" })
+  <pre>local MatchaUI = loadstring(game:HttpGet("YOUR_RAW_SOURCE_URL"))()
+local Window = Matcha:CreateWindow({ Name = "MATCHA" })
 
 local Dashboard = Window:CreateSection({
     Name = "Dashboard",
