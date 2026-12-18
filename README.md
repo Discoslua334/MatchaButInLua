@@ -48,7 +48,7 @@ General:CreateButton({
 3. Run the raw `Example.luau` URL in an executor that supports HTTP requests and `loadstring`:
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/USERNAME/REPOSITORY/main/Example.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Discoslua334/MatchaButInLua/refs/heads/main/Example.luau"))()
 ```
 
 The example imports the library itself, then creates Dashboard, Combat, Visuals, Misc, and Settings sections with sample controls.
