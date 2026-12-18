@@ -1,106 +1,95 @@
---[[
-    Matcha UI
-    Executor-loaded Roblox Luau UI library.
-    Load the raw source with: loadstring(game:HttpGet(RAW_URL))()
+--[=[
+    Matcha UI - executor-oriented Roblox UI library
+    Public API:
+      local MatchaUI = loadstring(game:HttpGet(SOURCE_URL))()
+      local Window = MatchaUI:CreateWindow({ Name = "My Hub" })
+      local Section = Window:CreateSection({ Name = "Combat" })
+      local Tab = Section:CreateTab({ Name = "Aimbot" })
+      Tab:CreateToggle({ Name = "Enabled", Default = false, Callback = function(v) end })
 
-    Icons:
-    Roblox ImageLabels cannot display remote SVG URLs directly. Pass a Roblox
-    uploaded image asset ID for each Lucide icon through Config.IconAssets.
-    The icon names remain Lucide names, e.g. "layout-dashboard".
-]]
-
-local Matcha = {}
-Matcha.__index = Matcha
+    Icons: Roblox ImageLabels do not render SVG. Supply Roblox image asset IDs
+    through config.IconAssets or use the text fallback. See README.md.
+]=]
 
 local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 
-local DEFAULT_THEME = {
-    Background = Color3.fromRGB(15, 15, 17),
-    Surface = Color3.fromRGB(21, 21, 24),
-    SurfaceHover = Color3.fromRGB(32, 30, 34),
-    SurfaceActive = Color3.fromRGB(43, 36, 44),
-    Border = Color3.fromRGB(48, 46, 51),
-    Text = Color3.fromRGB(238, 236, 240),
-    Muted = Color3.fromRGB(143, 139, 148),
-    Accent = Color3.fromRGB(231, 119, 185),
-    Success = Color3.fromRGB(115, 207, 151),
+local MatchaUI = {}
+MatchaUI.__index = MatchaUI
+MatchaUI.Version = "1.0.0"
+
+local DEFAULTS = {
+    Name = "MATCHA",
+    Size = Vector2.new(650, 470),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Theme = {
+        Background = Color3.fromRGB(13, 13, 15),
+        Surface = Color3.fromRGB(18, 18, 21),
+        Surface2 = Color3.fromRGB(23, 23, 27),
+        Border = Color3.fromRGB(39, 39, 45),
+        Text = Color3.fromRGB(235, 235, 239),
+        Muted = Color3.fromRGB(133, 133, 143),
+        Accent = Color3.fromRGB(225, 91, 155),
+        AccentSoft = Color3.fromRGB(62, 31, 47),
+        ToggleOff = Color3.fromRGB(54, 54, 61),
+    },
+    IconAssets = {},
 }
 
-local function make(className, properties, parent)
-    local object = Instance.new(className)
-    for property, value in pairs(properties or {}) do
-        object[property] = value
+local function merge(base, extra)
+    local out = {}
+    for k, v in pairs(base) do
+        if type(v) == "table" then
+            out[k] = merge(v, type(extra) == "table" and extra[k] or nil)
+        else
+            out[k] = v
+        end
     end
-    object.Parent = parent
-    return object
+    if type(extra) == "table" then
+        for k, v in pairs(extra) do
+            if type(v) == "table" and type(out[k]) == "table" then
+                out[k] = merge(out[k], v)
+            else
+                out[k] = v
+            end
+        end
+    end
+    return out
 end
 
 local function corner(parent, radius)
-    make("UICorner", { CornerRadius = UDim.new(0, radius or 7) }, parent)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 4)
+    c.Parent = parent
+    return c
 end
 
-local function stroke(parent, color, transparency)
-    return make("UIStroke", {
-        Color = color,
-        Transparency = transparency or 0,
-        Thickness = 1,
-    }, parent)
+local function stroke(parent, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or 0
+    s.Parent = parent
+    return s
 end
 
-local function tween(object, properties, duration)
-    TweenService:Create(object, TweenInfo.new(duration or 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties):Play()
-end
-
-local function normalizeIcon(icon)
-    if typeof(icon) == "number" then
-        return "rbxassetid://" .. icon
+local function new(className, props, parent)
+    local obj = Instance.new(className)
+    for k, v in pairs(props or {}) do
+        obj[k] = v
     end
-    if typeof(icon) == "string" then
-        if string.match(icon, "^rbxassetid://") then
-            return icon
-        end
-    end
-    return nil
+    obj.Parent = parent
+    return obj
 end
 
-local function createIcon(parent, iconName, assets, size, color)
-    local image = make("ImageLabel", {
-        Name = "Icon",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(size or 16, size or 16),
-        Image = "",
-        ImageColor3 = color or DEFAULT_THEME.Muted,
-        ScaleType = Enum.ScaleType.Fit,
-    }, parent)
-
-    local asset = assets and assets[iconName]
-    local imageId = normalizeIcon(asset)
-    if imageId then
-        image.Image = imageId
-        image.Visible = true
-    else
-        image.Visible = false
-    end
-    return image
-end
-
-local function addPadding(parent, left, right, top, bottom)
-    make("UIPadding", {
-        PaddingLeft = UDim.new(0, left or 0),
-        PaddingRight = UDim.new(0, right or 0),
-        PaddingTop = UDim.new(0, top or 0),
-        PaddingBottom = UDim.new(0, bottom or 0),
-    }, parent)
-end
-
-local function makeText(parent, text, size, color, font)
-    return make("TextLabel", {
+local function textLabel(parent, text, size, color, font)
+    return new("TextLabel", {
         BackgroundTransparency = 1,
         Text = text or "",
-        TextColor3 = color or DEFAULT_THEME.Text,
-        TextSize = size or 13,
+        TextColor3 = color,
+        TextSize = size or 12,
         Font = font or Enum.Font.Gotham,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextYAlignment = Enum.TextYAlignment.Center,
@@ -108,707 +97,401 @@ local function makeText(parent, text, size, color, font)
     }, parent)
 end
 
-local function callback(options, ...)
-    if options and typeof(options.Callback) == "function" then
-        task.spawn(options.Callback, ...)
+local function getParent()
+    if type(gethui) == "function" then
+        local ok, result = pcall(gethui)
+        if ok and result then return result end
     end
+    local ok, core = pcall(function() return game:GetService("CoreGui") end)
+    if ok and core then return core end
+    local player = Players.LocalPlayer
+    if player then return player:WaitForChild("PlayerGui") end
+    error("Matcha UI: could not find a GUI parent")
 end
 
-function Matcha.new(config)
-    config = config or {}
-    local self = setmetatable({}, Matcha)
-    self.Config = config
-    self.Theme = config.Theme or DEFAULT_THEME
-    self.IconAssets = config.IconAssets or {}
-    self.Sections = {}
-    self.ActiveSection = nil
-    self.ActiveTab = nil
-    self._destroyed = false
-
-    self._connections = {}
-
-    -- Prefer the executor's hidden GUI, then CoreGui, then PlayerGui.
-    -- Try parenting each candidate safely because executor permissions differ.
-    local guiName = config.GuiName or "MatchaUI"
-    local candidates = {}
-    if typeof(gethui) == "function" then
-        local ok, hiddenGui = pcall(gethui)
-        if ok and typeof(hiddenGui) == "Instance" then
-            table.insert(candidates, hiddenGui)
-        end
-    end
-    local coreOk, coreGui = pcall(function()
-        return game:GetService("CoreGui")
-    end)
-    if coreOk and coreGui then
-        table.insert(candidates, coreGui)
-    end
-    local player = Players.LocalPlayer
-    if player then
-        local playerGuiOk, playerGui = pcall(function()
-            return player:WaitForChild("PlayerGui", 5)
-        end)
-        if playerGuiOk and playerGui then
-            table.insert(candidates, playerGui)
-        end
-    end
-
-    local gui
-    local lastError
-    for _, candidate in ipairs(candidates) do
-        local ok, result = pcall(function()
-            local previous = candidate:FindFirstChild(guiName)
-            if previous then previous:Destroy() end
-            return make("ScreenGui", {
-                Name = guiName,
-                ResetOnSpawn = false,
-                ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-                IgnoreGuiInset = true,
-            }, candidate)
-        end)
-        if ok and result then
-            gui = result
-            break
-        end
-        lastError = result
-    end
-    assert(gui, "Matcha UI could not create its ScreenGui. Check executor GUI permissions. " .. tostring(lastError or "No valid GUI parent found."))
-    self.Gui = gui
-
-    local window = make("Frame", {
-        Name = "Window",
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = config.Position or UDim2.fromScale(0.5, 0.5),
-        Size = config.Size or UDim2.fromOffset(690, 490),
-        BackgroundColor3 = self.Theme.Background,
-        BorderSizePixel = 0,
-        ClipsDescendants = true,
-    }, gui)
-    corner(window, 9)
-    stroke(window, self.Theme.Border, 0)
-    self.Window = window
-
-    local topbar = make("Frame", {
-        Name = "Topbar",
-        Size = UDim2.new(1, 0, 0, 42),
-        BackgroundColor3 = self.Theme.Surface,
-        BorderSizePixel = 0,
-    }, window)
-    self.Topbar = topbar
-
-    local brand = makeText(topbar, config.Name or "MATCHA", 12, self.Theme.Text, Enum.Font.GothamBold)
-    brand.Position = UDim2.fromOffset(16, 0)
-    brand.Size = UDim2.new(0, 120, 1, 0)
-
-    local close = make("TextButton", {
-        Name = "Close",
-        Text = "×",
-        TextSize = 22,
-        Font = Enum.Font.Gotham,
-        TextColor3 = self.Theme.Muted,
-        BackgroundTransparency = 1,
-        Size = UDim2.fromOffset(38, 38),
-        Position = UDim2.new(1, -42, 0, 2),
-        AutoButtonColor = false,
-    }, topbar)
-    close.MouseButton1Click:Connect(function()
-        self:Destroy()
-    end)
-    close.MouseEnter:Connect(function() tween(close, {TextColor3 = self.Theme.Accent}) end)
-    close.MouseLeave:Connect(function() tween(close, {TextColor3 = self.Theme.Muted}) end)
-
-    local dragArea = make("Frame", {
-        Name = "DragArea",
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(130, 0),
-        Size = UDim2.new(1, -180, 1, 0),
-    }, topbar)
-    local dragging, dragStart, startPosition
-    dragArea.InputBegan:Connect(function(input)
+local function makeDraggable(handle, target)
+    local dragging, dragInput, startPos, startFrame
+    handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
-            dragStart = input.Position
-            startPosition = window.Position
+            startPos = input.Position
+            startFrame = target.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then dragging = false end
             end)
         end
     end)
-    table.insert(self._connections, UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            window.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
         end
-    end))
-
-    local sectionBar = make("Frame", {
-        Name = "SectionBar",
-        Position = UDim2.fromOffset(0, 42),
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.None,
-        BackgroundColor3 = self.Theme.Surface,
-        BorderSizePixel = 0,
-    }, window)
-    addPadding(sectionBar, 12, 12, 5, 7)
-    local sectionLayout = make("UIGridLayout", {
-        Name = "SectionGrid",
-        CellSize = UDim2.new(0.2, -5, 0, 31),
-        CellPadding = UDim2.fromOffset(6, 5),
-        FillDirectionMaxCells = 5,
-        SortOrder = Enum.SortOrder.LayoutOrder,
-        HorizontalAlignment = Enum.HorizontalAlignment.Left,
-    }, sectionBar)
-    self.SectionBar = sectionBar
-    self.SectionLayout = sectionLayout
-    sectionLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-        if self._destroyed then return end
-        sectionBar.Size = UDim2.new(1, 0, 0, sectionLayout.AbsoluteContentSize.Y + 12)
-        self:_refreshLayout()
     end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+            local delta = input.Position - startPos
+            target.Position = UDim2.new(startFrame.X.Scale, startFrame.X.Offset + delta.X, startFrame.Y.Scale, startFrame.Y.Offset + delta.Y)
+        end
+    end)
+end
 
-    local tabBar = make("Frame", {
-        Name = "TabBar",
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(1, 0, 0, 42),
-        BackgroundColor3 = self.Theme.Background,
-        BorderSizePixel = 0,
-    }, window)
-    addPadding(tabBar, 14, 14, 5, 5)
-    local tabLayout = make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        Padding = UDim.new(0, 8),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, tabBar)
-    self.TabBar = tabBar
-    self.TabLayout = tabLayout
+local function createIcon(parent, name, assets, theme, size)
+    local asset = name and assets[name]
+    if asset then
+        local img = new("ImageLabel", {
+            Name = "Icon", BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(size or 14, size or 14),
+            Image = tostring(asset):find("rbxassetid://") and tostring(asset) or ("rbxassetid://" .. tostring(asset)),
+            ImageColor3 = theme.Muted,
+            ScaleType = Enum.ScaleType.Fit,
+        }, parent)
+        return img
+    end
+    local fallback = textLabel(parent, name and string.sub(name, 1, 1):upper() or "", size or 12, theme.Muted, Enum.Font.GothamMedium)
+    fallback.Size = UDim2.fromOffset(size or 14, size or 14)
+    fallback.TextXAlignment = Enum.TextXAlignment.Center
+    return fallback
+end
 
-    local content = make("ScrollingFrame", {
-        Name = "Content",
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        ScrollBarThickness = 3,
-        ScrollBarImageColor3 = self.Theme.Accent,
-        CanvasSize = UDim2.new(),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+function MatchaUI.new(config)
+    local self = setmetatable({}, MatchaUI)
+    self.Config = merge(DEFAULTS, config or {})
+    self.Theme = self.Config.Theme
+    self.IconAssets = self.Config.IconAssets or {}
+    self.Sections = {}
+    self._connections = {}
+    self._destroyed = false
+
+    local parent = getParent()
+    local old = parent:FindFirstChild("MatchaUI")
+    if old then pcall(function() old:Destroy() end) end
+
+    local gui = new("ScreenGui", {
+        Name = "MatchaUI", ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        IgnoreGuiInset = true,
+    }, parent)
+    self.Gui = gui
+
+    local window = new("Frame", {
+        Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = self.Config.Position, Size = UDim2.fromOffset(self.Config.Size.X, self.Config.Size.Y),
+        BackgroundColor3 = self.Theme.Background, BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, gui)
+    self.Window = window
+    stroke(window, self.Theme.Border, 1)
+
+    local top = new("Frame", {
+        Name = "Topbar", Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0,
     }, window)
-    addPadding(content, 14, 14, 14, 14)
-    local columns = make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Horizontal,
-        HorizontalAlignment = Enum.HorizontalAlignment.Left,
-        VerticalAlignment = Enum.VerticalAlignment.Top,
-        Padding = UDim.new(0, 12),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, content)
+    self.Topbar = top
+    local title = textLabel(top, self.Config.Name, 11, self.Theme.Text, Enum.Font.GothamSemibold)
+    title.Position = UDim2.fromOffset(13, 0)
+    title.Size = UDim2.new(1, -90, 1, 0)
+    local close = new("TextButton", {
+        Name = "Close", Text = "×", TextSize = 18, Font = Enum.Font.Gotham,
+        TextColor3 = self.Theme.Muted, BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(34, 34), Position = UDim2.new(1, -34, 0, 0),
+    }, top)
+    close.MouseButton1Click:Connect(function() self:Destroy() end)
+    makeDraggable(top, window)
+
+    -- Main navigation row (categories/sections).
+    local nav = new("Frame", {
+        Name = "Navigation", Position = UDim2.fromOffset(0, 34), Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = self.Theme.Background, BorderSizePixel = 0,
+    }, window)
+    self.Navigation = nav
+    local navLayout = new("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 3),
+    }, nav)
+    local navPad = new("UIPadding", {PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9)}, nav)
+
+    local subnav = new("Frame", {
+        Name = "SubNavigation", Position = UDim2.fromOffset(0, 68), Size = UDim2.new(1, 0, 0, 30),
+        BackgroundColor3 = self.Theme.Surface, BorderSizePixel = 0,
+    }, window)
+    self.SubNavigation = subnav
+    new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4)}, subnav)
+    new("UIPadding", {PaddingLeft = UDim.new(0, 10), PaddingTop = UDim.new(0, 4)}, subnav)
+
+    local content = new("Frame", {
+        Name = "Content", Position = UDim2.fromOffset(0, 98), Size = UDim2.new(1, 0, 1, -120),
+        BackgroundColor3 = self.Theme.Background, BorderSizePixel = 0,
+    }, window)
     self.Content = content
-    self.Columns = columns
+    local footer = textLabel(window, "MATCHA  •  READY", 9, self.Theme.Muted, Enum.Font.Gotham)
+    footer.Name = "Footer"
+    footer.Position = UDim2.new(0, 12, 1, -19)
+    footer.Size = UDim2.new(1, -24, 0, 14)
+    self.Footer = footer
 
-    self:_refreshLayout()
+    self._navLayout = navLayout
+    self._navButtons = {}
+    self._activeSection = nil
+    self._activeTab = nil
+    self._contentLayout = nil
+
+    -- Resize grip: window remains anchored by its top-left while resized.
+    local grip = new("TextButton", {
+        Name = "ResizeGrip", Text = "", BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -16, 1, -16),
+        AutoButtonColor = false,
+    }, window)
+    local gripMark = new("Frame", {BackgroundColor3 = self.Theme.Muted, BorderSizePixel = 0, Size = UDim2.fromOffset(7, 1), Position = UDim2.fromOffset(7, 11), Rotation = -45}, grip)
+    local resizing, resizeStart, sizeStart
+    grip.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            resizing, resizeStart, sizeStart = true, input.Position, window.AbsoluteSize
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - resizeStart
+            window.Size = UDim2.fromOffset(math.max(480, sizeStart.X + delta.X), math.max(340, sizeStart.Y + delta.Y))
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then resizing = false end
+    end)
     return self
 end
 
-function Matcha:_refreshLayout()
-    if not self.Window then return end
-    local sectionHeight = self.SectionBar.AbsoluteSize.Y
-    self.TabBar.Position = UDim2.fromOffset(0, 42 + sectionHeight)
-    self.Content.Position = UDim2.fromOffset(0, 42 + sectionHeight + 42)
-    self.Content.Size = UDim2.new(1, 0, 1, -(42 + sectionHeight + 42))
+function MatchaUI:CreateWindow(config)
+    return MatchaUI.new(config)
 end
 
-function Matcha:_refreshSectionGrid()
-    local count = #self.Sections
-    local columns = math.min(math.max(count, 1), 5)
-    self.SectionLayout.FillDirection = Enum.FillDirection.Horizontal
-    self.SectionLayout.FillDirectionMaxCells = 5
-    self.SectionLayout.CellSize = UDim2.new(1 / columns, -((columns - 1) * 6 / columns) - 1, 0, 31)
-    -- The layout's AbsoluteContentSize signal updates the section bar height
-    -- and shifts the tab/content regions whenever wrapping changes.
-    task.defer(function()
-        if self.SectionBar and self.SectionLayout then
-            self.SectionBar.Size = UDim2.new(1, 0, 0, self.SectionLayout.AbsoluteContentSize.Y + 12)
-            self:_refreshLayout()
-        end
-    end)
+function MatchaUI:_clearContent()
+    for _, child in ipairs(self.Content:GetChildren()) do child:Destroy() end
 end
 
-function Matcha:_clearContent()
-    -- Detach cached tab columns instead of destroying them. Destroying them
-    -- made returning to a previously visited tab attempt to reparent dead UI.
-    for _, child in ipairs(self.Content:GetChildren()) do
-        if child:IsA("Frame") and child.Name == "Column" then
-            child.Parent = nil
+function MatchaUI:_showTab(tab)
+    self._activeTab = tab
+    -- Detach every control before clearing the old tab container; controls are
+    -- persistent instances and must survive switching between tabs.
+    for _, section in ipairs(self.Sections) do
+        for _, existingTab in ipairs(section.Tabs) do
+            for _, control in ipairs(existingTab._controls) do
+                control.Parent = nil
+            end
         end
     end
-end
-
-function Matcha:_selectTab(tab)
-    if self._destroyed then return end
-    self.ActiveTab = tab
     self:_clearContent()
-    for _, item in ipairs(tab.Columns) do
-        item.Frame.Parent = self.Content
-    end
-    for _, other in ipairs(tab.Section.Tabs) do
-        if other.Button then
-            local active = other == tab
-            other.Button.BackgroundColor3 = active and self.Theme.SurfaceActive or self.Theme.Surface
-            other.Button.TextColor3 = active and self.Theme.Accent or self.Theme.Muted
-        end
+    local holder = new("ScrollingFrame", {
+        Name = "TabContent", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.fromScale(1, 1), CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
+        ScrollBarImageColor3 = self.Theme.Muted,
+    }, self.Content)
+    new("UIGridLayout", {
+        CellPadding = UDim2.fromOffset(10, 9),
+        CellSize = UDim2.new(0.5, -15, 0, 48),
+        FillDirectionMaxCells = 2, SortOrder = Enum.SortOrder.LayoutOrder,
+    }, holder)
+    new("UIPadding", {PaddingTop = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12)}, holder)
+    tab._holder = holder
+    for _, control in ipairs(tab._controls) do
+        control.Parent = holder
     end
 end
 
-function Matcha:_selectSection(section)
-    if self._destroyed then return end
-    self.ActiveSection = section
-    for _, other in ipairs(self.Sections) do
-        local active = other == section
-        other.Button.BackgroundColor3 = active and self.Theme.SurfaceActive or self.Theme.SurfaceHover
-        other.Button.TextColor3 = active and self.Theme.Accent or self.Theme.Muted
+function MatchaUI:_selectSection(section)
+    self._activeSection = section
+    for _, item in ipairs(self.Sections) do
+        local b = item._button
+        local active = item == section
+        b.TextColor3 = active and self.Theme.Text or self.Theme.Muted
+        b.BackgroundColor3 = active and self.Theme.AccentSoft or self.Theme.Background
+        if item._underline then item._underline.Visible = active end
     end
-    for _, child in ipairs(self.TabBar:GetChildren()) do
-        if child:IsA("GuiObject") then child:Destroy() end
+    for _, child in ipairs(self.SubNavigation:GetChildren()) do
+        if child:IsA("GuiObject") and child.Name == "TabButton" then child:Destroy() end
     end
     for _, tab in ipairs(section.Tabs) do
-        self:_mountTabButton(tab)
+        local b = new("TextButton", {
+            Name = "TabButton", Text = tab.Name, TextSize = 10, Font = Enum.Font.GothamMedium,
+            TextColor3 = self.Theme.Muted, BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(math.max(48, #tab.Name * 7 + 17), 22),
+            AutoButtonColor = false,
+        }, self.SubNavigation)
+        tab._button = b
+        b.MouseButton1Click:Connect(function()
+            for _, t in ipairs(section.Tabs) do
+                if t._button then t._button.TextColor3 = (t == tab) and self.Theme.Accent or self.Theme.Muted end
+            end
+            self:_showTab(tab)
+        end)
     end
-    if section.Tabs[1] then
-        self:_selectTab(section.Tabs[1])
+    local first = section.Tabs[1]
+    if first then
+        for _, tab in ipairs(section.Tabs) do if tab._button then tab._button.TextColor3 = (tab == first) and self.Theme.Accent or self.Theme.Muted end end
+        self:_showTab(first)
     else
         self:_clearContent()
     end
 end
 
-function Matcha:_mountTabButton(tab)
-    local button = make("TextButton", {
-        Name = tab.Name .. "Tab",
-        Text = tab.Name,
-        TextSize = 12,
-        Font = Enum.Font.GothamMedium,
-        TextColor3 = self.Theme.Muted,
-        BackgroundColor3 = self.Theme.Surface,
-        BorderSizePixel = 0,
-        AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 30),
-        AutoButtonColor = false,
-    }, self.TabBar)
-    addPadding(button, 11, 11, 0, 0)
-    corner(button, 5)
-    tab.Button = button
-    button.MouseButton1Click:Connect(function() self:_selectTab(tab) end)
-end
-
-function Matcha:CreateSection(options)
-    assert(typeof(options) == "table" and options.Name, "CreateSection requires a Name")
-    local section = {
-        Name = options.Name,
-        Icon = options.Icon,
-        Tabs = {},
-        Window = self,
-    }
+function MatchaUI:CreateSection(config)
+    assert(type(config) == "table" and config.Name, "CreateSection requires {Name = ...}")
+    local section = {Name = config.Name, Icon = config.Icon, Tabs = {}, Window = self}
     table.insert(self.Sections, section)
-
-    local button = make("TextButton", {
-        Name = options.Name .. "Section",
-        Text = "",
-        BackgroundColor3 = self.Theme.SurfaceHover,
-        BorderSizePixel = 0,
-        AutoButtonColor = false,
-        Size = UDim2.new(0, 100, 0, 31),
-    }, self.SectionBar)
-    corner(button, 5)
-    section.Button = button
-    local icon = createIcon(button, options.Icon, self.IconAssets, 15, self.Theme.Muted)
-    icon.Position = UDim2.new(0, 10, 0.5, -7)
-    local label = makeText(button, options.Name, 11, self.Theme.Muted, Enum.Font.GothamMedium)
-    label.Position = UDim2.new(0, icon.Visible and 31 or 10, 0, 0)
-    label.Size = UDim2.new(1, -((icon.Visible and 31 or 10) + 7), 1, 0)
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    section.Label = label
+    local width = math.max(62, #section.Name * 7 + (section.Icon and 27 or 15))
+    local button = new("TextButton", {
+        Name = "Section_" .. section.Name, Text = section.Name, TextSize = 10,
+        Font = Enum.Font.GothamMedium, TextColor3 = self.Theme.Muted,
+        BackgroundColor3 = self.Theme.Background, BorderSizePixel = 0,
+        Size = UDim2.fromOffset(width, 26), AutoButtonColor = false,
+        LayoutOrder = #self.Sections,
+    }, self.Navigation)
+    corner(button, 3)
+    section._button = button
+    local underline = new("Frame", {Name = "ActiveLine", BackgroundColor3 = self.Theme.Accent, BorderSizePixel = 0, Size = UDim2.new(1, -12, 0, 2), Position = UDim2.new(0, 6, 1, -2), Visible = false}, button)
+    section._underline = underline
+    if config.Icon then
+        local icon = createIcon(button, config.Icon, self.IconAssets, self.Theme, 12)
+        icon.Position = UDim2.fromOffset(7, 7)
+        button.TextXAlignment = Enum.TextXAlignment.Left
+        button.Text = "   " .. section.Name
+    end
     button.MouseButton1Click:Connect(function() self:_selectSection(section) end)
+    if #self.Sections == 1 then self:_selectSection(section) end
 
-    self:_refreshSectionGrid()
-    if not self.ActiveSection then self:_selectSection(section) end
-
-    function section:CreateTab(tabOptions)
-        return self.Window:_createTab(self, tabOptions)
+    function section:CreateTab(tabConfig)
+        assert(type(tabConfig) == "table" and tabConfig.Name, "CreateTab requires {Name = ...}")
+        local tab = {Name = tabConfig.Name, Section = self, _controls = {}}
+        table.insert(self.Tabs, tab)
+        if self.Window._activeSection == self then
+            self.Window:_selectSection(self)
+        end
+        function tab:_addControl(frame)
+            table.insert(self._controls, frame)
+            if self.Section.Window._activeTab == self and self._holder then frame.Parent = self._holder end
+            return frame
+        end
+        function tab:CreateLabel(opts)
+            opts = opts or {}
+            local row = new("Frame", {BackgroundColor3 = self.Section.Window.Theme.Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 34)}, nil)
+            corner(row, 3); stroke(row, self.Section.Window.Theme.Border, 1)
+            local label = textLabel(row, opts.Name or opts.Text or "Label", 10, self.Section.Window.Theme.Muted)
+            label.Position = UDim2.fromOffset(10, 0); label.Size = UDim2.new(1, -20, 1, 0)
+            return self:_addControl(row)
+        end
+        function tab:CreateButton(opts)
+            opts = opts or {}
+            local theme = self.Section.Window.Theme
+            local row = new("TextButton", {Text = "", BackgroundColor3 = theme.Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false}, nil)
+            corner(row, 3); stroke(row, theme.Border, 1)
+            local label = textLabel(row, opts.Name or "Button", 10, theme.Text)
+            label.Position = UDim2.fromOffset(10, 0); label.Size = UDim2.new(1, -20, 1, 0)
+            row.MouseButton1Click:Connect(function() if opts.Callback then task.spawn(opts.Callback) end end)
+            row.MouseEnter:Connect(function() TweenService:Create(row, TweenInfo.new(.12), {BackgroundColor3 = theme.Surface2}):Play() end)
+            row.MouseLeave:Connect(function() TweenService:Create(row, TweenInfo.new(.12), {BackgroundColor3 = theme.Surface}):Play() end)
+            return self:_addControl(row)
+        end
+        function tab:CreateToggle(opts)
+            opts = opts or {}
+            local theme = self.Section.Window.Theme
+            local value = opts.Default == true
+            local row = new("TextButton", {Text = "", BackgroundColor3 = theme.Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 34), AutoButtonColor = false}, nil)
+            corner(row, 3); stroke(row, theme.Border, 1)
+            local label = textLabel(row, opts.Name or "Toggle", 10, theme.Text); label.Position = UDim2.fromOffset(10, 0); label.Size = UDim2.new(1, -55, 1, 0)
+            local track = new("Frame", {BackgroundColor3 = value and theme.Accent or theme.ToggleOff, BorderSizePixel = 0, Size = UDim2.fromOffset(27, 14), Position = UDim2.new(1, -38, .5, -7)}, row); corner(track, 8)
+            local knob = new("Frame", {BackgroundColor3 = Color3.fromRGB(245,245,245), BorderSizePixel = 0, Size = UDim2.fromOffset(10,10), Position = value and UDim2.fromOffset(15,2) or UDim2.fromOffset(2,2)}, track); corner(knob, 8)
+            local function set(v, fire)
+                value = not not v
+                TweenService:Create(track, TweenInfo.new(.12), {BackgroundColor3 = value and theme.Accent or theme.ToggleOff}):Play()
+                TweenService:Create(knob, TweenInfo.new(.12), {Position = value and UDim2.fromOffset(15,2) or UDim2.fromOffset(2,2)}):Play()
+                if fire and opts.Callback then task.spawn(opts.Callback, value) end
+            end
+            row.MouseButton1Click:Connect(function() set(not value, true) end)
+            row.SetValue = function(_, v) set(v, true) end
+            row.GetValue = function() return value end
+            return self:_addControl(row)
+        end
+        function tab:CreateSlider(opts)
+            opts = opts or {}
+            local theme = self.Section.Window.Theme
+            local min, max = opts.Min or 0, opts.Max or 100
+            local value = math.clamp(opts.Default or min, min, max)
+            local row = new("Frame", {BackgroundColor3 = theme.Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 48)}, nil)
+            corner(row, 3); stroke(row, theme.Border, 1)
+            local label = textLabel(row, opts.Name or "Slider", 10, theme.Text); label.Position = UDim2.fromOffset(10, 3); label.Size = UDim2.new(1, -60, 0, 18)
+            local valueLabel = textLabel(row, tostring(value), 9, theme.Muted); valueLabel.TextXAlignment = Enum.TextXAlignment.Right; valueLabel.Position = UDim2.new(1, -48, 0, 3); valueLabel.Size = UDim2.fromOffset(38, 18)
+            local bar = new("Frame", {BackgroundColor3 = theme.ToggleOff, BorderSizePixel = 0, Position = UDim2.fromOffset(10, 29), Size = UDim2.new(1, -20, 0, 5)}, row); corner(bar, 4)
+            local fill = new("Frame", {BackgroundColor3 = theme.Accent, BorderSizePixel = 0, Size = UDim2.new((value-min)/math.max(max-min, .0001), 0, 1, 0)}, bar); corner(fill, 4)
+            local knob = new("Frame", {BackgroundColor3 = theme.Text, BorderSizePixel = 0, Size = UDim2.fromOffset(9,9), AnchorPoint = Vector2.new(.5,.5), Position = UDim2.new((value-min)/math.max(max-min, .0001), 0, .5, 0)}, bar); corner(knob, 9)
+            local dragging = false
+            local function set(v, fire)
+                value = math.clamp(v, min, max)
+                local step = opts.Step or 1
+                value = min + math.floor(((value-min)/step)+.5)*step
+                local pct = (value-min)/math.max(max-min, .0001)
+                fill.Size = UDim2.new(pct,0,1,0); knob.Position = UDim2.new(pct,0,.5,0); valueLabel.Text = tostring(value)
+                if fire and opts.Callback then task.spawn(opts.Callback, value) end
+            end
+            local function update(input)
+                local pct = math.clamp((input.Position.X - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X,1), 0, 1)
+                set(min + (max-min)*pct, true)
+            end
+            bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true; update(input) end end)
+            UserInputService.InputChanged:Connect(function(input) if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then update(input) end end)
+            UserInputService.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+            row.SetValue = function(_, v) set(v, true) end; row.GetValue = function() return value end
+            return self:_addControl(row)
+        end
+        function tab:CreateTextbox(opts)
+            opts = opts or {}
+            local theme = self.Section.Window.Theme
+            local row = new("Frame", {BackgroundColor3 = theme.Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 48)}, nil)
+            corner(row, 3); stroke(row, theme.Border, 1)
+            local label = textLabel(row, opts.Name or "Textbox", 10, theme.Text); label.Position = UDim2.fromOffset(10, 2); label.Size = UDim2.new(1, -20, 0, 17)
+            local box = new("TextBox", {Text = opts.Default or "", PlaceholderText = opts.Placeholder or "Enter value...", ClearTextOnFocus = false, TextSize = 9, Font = Enum.Font.Gotham, TextColor3 = theme.Text, PlaceholderColor3 = theme.Muted, BackgroundColor3 = theme.Surface2, BorderSizePixel = 0, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(9, 22), Size = UDim2.new(1, -18, 0, 20)}, row); corner(box, 2)
+            new("UIPadding", {PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6)}, box)
+            box.FocusLost:Connect(function(enter) if opts.Callback then task.spawn(opts.Callback, box.Text, enter) end end)
+            row.GetValue = function() return box.Text end; row.SetValue = function(_, v) box.Text = tostring(v) end
+            return self:_addControl(row)
+        end
+        function tab:CreateDropdown(opts)
+            opts = opts or {}
+            local theme = self.Section.Window.Theme
+            local options = opts.Options or {}
+            local selected = opts.Default
+            local row = new("TextButton", {Text = "", BackgroundColor3 = theme.Surface, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 38), AutoButtonColor = false}, nil)
+            corner(row, 3); stroke(row, theme.Border, 1)
+            local label = textLabel(row, opts.Name or "Dropdown", 9, theme.Muted); label.Position = UDim2.fromOffset(9, 1); label.Size = UDim2.new(1, -18, 0, 15)
+            local valueLabel = textLabel(row, tostring(selected or "Select..."), 10, theme.Text); valueLabel.Position = UDim2.fromOffset(9, 16); valueLabel.Size = UDim2.new(1, -18, 0, 18)
+            local index = 0
+            row.MouseButton1Click:Connect(function()
+                if #options == 0 then return end
+                index = index % #options + 1; selected = options[index]; valueLabel.Text = tostring(selected)
+                if opts.Callback then task.spawn(opts.Callback, selected) end
+            end)
+            row.GetValue = function() return selected end
+            row.SetOptions = function(_, list) options = list or {}; index = 0; selected = nil; valueLabel.Text = "Select..." end
+            return self:_addControl(row)
+        end
+        return tab
     end
     return section
 end
 
-function Matcha:_createTab(section, options)
-    assert(typeof(options) == "table" and options.Name, "CreateTab requires a Name")
-    local tab = {
-        Name = options.Name,
-        Icon = options.Icon,
-        Section = section,
-        Window = self,
-        Columns = {},
-    }
-    table.insert(section.Tabs, tab)
-    function tab:CreateSection(sectionOptions)
-        return self.Window:_createFeatureSection(self, sectionOptions)
-    end
-    function tab:CreateButton(controlOptions) return self.Window:_createButton(self, controlOptions) end
-    function tab:CreateToggle(controlOptions) return self.Window:_createToggle(self, controlOptions) end
-    function tab:CreateSlider(controlOptions) return self.Window:_createSlider(self, controlOptions) end
-    function tab:CreateDropdown(controlOptions) return self.Window:_createDropdown(self, controlOptions) end
-    function tab:CreateTextbox(controlOptions) return self.Window:_createTextbox(self, controlOptions) end
-    function tab:CreateLabel(controlOptions) return self.Window:_createLabel(self, controlOptions) end
-
-    if self.ActiveSection == section then
-        self:_mountTabButton(tab)
-        if #section.Tabs == 1 then self:_selectTab(tab) end
-    end
-    return tab
+function MatchaUI:Notify(opts)
+    opts = opts or {}
+    local theme = self.Theme
+    local toast = new("Frame", {AnchorPoint = Vector2.new(1,0), Position = UDim2.new(1,-18,0,18), Size = UDim2.fromOffset(230,54), BackgroundColor3 = theme.Surface, BorderSizePixel = 0, ZIndex = 20}, self.Gui)
+    corner(toast, 4); stroke(toast, theme.Border, 1)
+    local title = textLabel(toast, opts.Title or "Matcha", 10, theme.Text, Enum.Font.GothamSemibold); title.Position = UDim2.fromOffset(10,5); title.Size = UDim2.new(1,-20,0,17); title.ZIndex = 21
+    local body = textLabel(toast, opts.Content or opts.Description or "", 9, theme.Muted); body.Position = UDim2.fromOffset(10,23); body.Size = UDim2.new(1,-20,0,22); body.ZIndex = 21
+    task.delay(opts.Duration or 3, function() if toast.Parent then toast:Destroy() end end)
+    return toast
 end
 
-function Matcha:_getColumn(tab, side)
-    side = side or "Left"
-    local column = tab._columns and tab._columns[side]
-    if column then return column end
-    tab._columns = tab._columns or {}
-    local frame = make("Frame", {
-        Name = "Column",
-        BackgroundTransparency = 1,
-        Size = UDim2.new(0.5, -6, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-        LayoutOrder = side == "Left" and 1 or 2,
-    }, nil)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Vertical,
-        Padding = UDim.new(0, 10),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, frame)
-    column = {Frame = frame, Tab = tab}
-    tab._columns[side] = column
-    table.insert(tab.Columns, column)
-    self:_refreshColumns(tab)
-    if self.ActiveTab == tab then frame.Parent = self.Content end
-    return column
-end
-
-function Matcha:_refreshColumns(tab)
-    local count = #tab.Columns
-    local width = count > 1 and UDim2.new(0.5, -6, 0, 0) or UDim2.new(1, 0, 0, 0)
-    for _, item in ipairs(tab.Columns) do
-        item.Frame.Size = width
-    end
-end
-
-function Matcha:_makeCard(tab, options)
-    options = options or {}
-    local column = self:_getColumn(tab, options.Side)
-    local card = make("Frame", {
-        Name = options.Name or "FeatureSection",
-        BackgroundColor3 = self.Theme.Surface,
-        BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 0, 0),
-        AutomaticSize = Enum.AutomaticSize.Y,
-    }, column.Frame)
-    corner(card, 7)
-    stroke(card, self.Theme.Border, 0.15)
-    addPadding(card, 12, 12, 10, 10)
-    make("UIListLayout", {
-        FillDirection = Enum.FillDirection.Vertical,
-        Padding = UDim.new(0, 9),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    }, card)
-    return card
-end
-
-function Matcha:_createFeatureSection(tab, options)
-    options = options or {}
-    local card = self:_makeCard(tab, options)
-    local title = makeText(card, options.Name or "Section", 12, self.Theme.Text, Enum.Font.GothamBold)
-    title.Size = UDim2.new(1, 0, 0, 18)
-    return {Frame = card, Tab = tab}
-end
-
-function Matcha:_resolveParent(tab, options)
-    if options and options.Parent and options.Parent.Frame then return options.Parent.Frame end
-    if options and options.Parent and options.Parent:IsA("GuiObject") then return options.Parent end
-    return self:_makeCard(tab, {Name = options and options.Name or "Feature"})
-end
-
-function Matcha:_controlRow(parent, height)
-    local row = make("Frame", {
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, height or 30),
-    }, parent)
-    return row
-end
-
-function Matcha:_createButton(tab, options)
-    options = options or {}
-    local parent = self:_resolveParent(tab, options)
-    local row = self:_controlRow(parent, 31)
-    local button = make("TextButton", {
-        Name = options.Name or "Button",
-        Text = options.Name or "Button",
-        TextSize = 12,
-        Font = Enum.Font.GothamMedium,
-        TextColor3 = self.Theme.Text,
-        BackgroundColor3 = self.Theme.SurfaceHover,
-        BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 1, 0),
-        AutoButtonColor = false,
-    }, row)
-    corner(button, 5)
-    button.MouseEnter:Connect(function() tween(button, {BackgroundColor3 = self.Theme.SurfaceActive}) end)
-    button.MouseLeave:Connect(function() tween(button, {BackgroundColor3 = self.Theme.SurfaceHover}) end)
-    button.MouseButton1Click:Connect(function() callback(options) end)
-    return button
-end
-
-function Matcha:_createToggle(tab, options)
-    options = options or {}
-    local parent = self:_resolveParent(tab, options)
-    local row = self:_controlRow(parent, 30)
-    local label = makeText(row, options.Name or "Toggle", 12, self.Theme.Text)
-    label.Size = UDim2.new(1, -55, 1, 0)
-    local switch = make("TextButton", {
-        Text = "",
-        BackgroundColor3 = self.Theme.Border,
-        BorderSizePixel = 0,
-        Size = UDim2.fromOffset(34, 18),
-        Position = UDim2.new(1, -34, 0.5, -9),
-        AutoButtonColor = false,
-    }, row)
-    corner(switch, 9)
-    local knob = make("Frame", {
-        BackgroundColor3 = Color3.fromRGB(245, 245, 245),
-        BorderSizePixel = 0,
-        Size = UDim2.fromOffset(12, 12),
-        Position = UDim2.fromOffset(3, 3),
-    }, switch)
-    corner(knob, 6)
-    local value = options.Default == true
-    local function setValue(nextValue, fireCallback)
-        value = nextValue == true
-        tween(switch, {BackgroundColor3 = value and self.Theme.Accent or self.Theme.Border})
-        tween(knob, {Position = value and UDim2.new(1, -15, 0, 3) or UDim2.fromOffset(3, 3)})
-        if fireCallback ~= false then callback(options, value) end
-    end
-    switch.MouseButton1Click:Connect(function() setValue(not value, true) end)
-    setValue(value, false)
-    return {Set = setValue, Get = function() return value end, Instance = switch}
-end
-
-function Matcha:_createSlider(tab, options)
-    options = options or {}
-    local parent = self:_resolveParent(tab, options)
-    local holder = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 47)}, parent)
-    local title = makeText(holder, options.Name or "Slider", 12, self.Theme.Text)
-    title.Size = UDim2.new(1, -55, 0, 18)
-    local min = options.Min or 0
-    local max = options.Max or 100
-    local value = math.clamp(options.Default or min, min, max)
-    local valueText = makeText(holder, tostring(value), 11, self.Theme.Muted)
-    valueText.Size = UDim2.fromOffset(48, 18)
-    valueText.Position = UDim2.new(1, -48, 0, 0)
-    valueText.TextXAlignment = Enum.TextXAlignment.Right
-    local track = make("Frame", {
-        BackgroundColor3 = self.Theme.Border,
-        BorderSizePixel = 0,
-        Position = UDim2.fromOffset(0, 29),
-        Size = UDim2.new(1, 0, 0, 5),
-    }, holder)
-    corner(track, 4)
-    local fill = make("Frame", {BackgroundColor3 = self.Theme.Accent, BorderSizePixel = 0, Size = UDim2.new((value-min)/math.max(max-min, 1), 0, 1, 0)}, track)
-    corner(fill, 4)
-    local hit = make("TextButton", {BackgroundTransparency = 1, Text = "", Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 22)}, holder)
-    local dragging = false
-    local function setValue(nextValue, fireCallback)
-        value = math.clamp(tonumber(nextValue) or min, min, max)
-        local ratio = (value - min) / math.max(max - min, 1)
-        fill.Size = UDim2.new(ratio, 0, 1, 0)
-        valueText.Text = tostring(value)
-        if fireCallback ~= false then callback(options, value) end
-    end
-    local function update(input)
-        local ratio = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
-        local raw = min + (max - min) * ratio
-        local step = math.max(tonumber(options.Step) or 1, 0.000001)
-        setValue(min + math.floor((raw - min) / step + 0.5) * step, true)
-    end
-    hit.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            update(input)
-        end
-    end)
-    table.insert(self._connections, UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then update(input) end
-    end))
-    table.insert(self._connections, UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then dragging = false end
-    end))
-    setValue(value, false)
-    return {Set = function(nextValue) setValue(nextValue, true) end, Get = function() return value end}
-end
-
-function Matcha:_createDropdown(tab, options)
-    options = options or {}
-    local parent = self:_resolveParent(tab, options)
-    local holder = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 53)}, parent)
-    local label = makeText(holder, options.Name or "Dropdown", 12, self.Theme.Text)
-    label.Size = UDim2.new(1, 0, 0, 17)
-    local button = make("TextButton", {
-        Text = options.Default or "Select...",
-        TextSize = 11,
-        Font = Enum.Font.Gotham,
-        TextColor3 = self.Theme.Muted,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundColor3 = self.Theme.SurfaceHover,
-        BorderSizePixel = 0,
-        Position = UDim2.fromOffset(0, 21),
-        Size = UDim2.new(1, 0, 0, 29),
-        AutoButtonColor = false,
-    }, holder)
-    addPadding(button, 9, 9, 0, 0)
-    corner(button, 5)
-    local expanded = false
-    local selected = options.Default
-    local function closeList()
-        for _, child in ipairs(holder:GetChildren()) do
-            if child.Name == "OptionsList" then child:Destroy() end
-        end
-        expanded = false
-        holder.Size = UDim2.new(1, 0, 0, 53)
-    end
-    button.MouseButton1Click:Connect(function()
-        if expanded then closeList() return end
-        expanded = true
-        local choices = options.Options or {}
-        local list = make("Frame", {
-            Name = "OptionsList",
-            BackgroundColor3 = self.Theme.SurfaceHover,
-            BorderSizePixel = 0,
-            Position = UDim2.fromOffset(0, 53),
-            Size = UDim2.new(1, 0, 0, math.min(#choices * 27, 135)),
-            ZIndex = 5,
-        }, holder)
-        corner(list, 5)
-        make("UIListLayout", {Padding = UDim.new(0, 1), SortOrder = Enum.SortOrder.LayoutOrder}, list)
-        holder.Size = UDim2.new(1, 0, 0, 53 + list.Size.Y.Offset + 4)
-        for index, choice in ipairs(choices) do
-            local optionButton = make("TextButton", {
-                Text = tostring(choice),
-                TextSize = 11,
-                Font = Enum.Font.Gotham,
-                TextColor3 = self.Theme.Text,
-                BackgroundTransparency = 1,
-                Size = UDim2.new(1, 0, 0, 26),
-                LayoutOrder = index,
-                ZIndex = 6,
-            }, list)
-            optionButton.MouseButton1Click:Connect(function()
-                selected = choice
-                button.Text = tostring(choice)
-                closeList()
-                callback(options, choice)
-            end)
-        end
-    end)
-    return {
-        Get = function() return selected end,
-        Set = function(value)
-            selected = value
-            button.Text = tostring(value)
-            callback(options, value)
-        end,
-    }
-end
-
-function Matcha:_createTextbox(tab, options)
-    options = options or {}
-    local parent = self:_resolveParent(tab, options)
-    local holder = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52)}, parent)
-    local label = makeText(holder, options.Name or "Textbox", 12, self.Theme.Text)
-    label.Size = UDim2.new(1, 0, 0, 17)
-    local input = make("TextBox", {
-        Text = options.Default or "",
-        PlaceholderText = options.Placeholder or "Enter text...",
-        TextSize = 11,
-        Font = Enum.Font.Gotham,
-        TextColor3 = self.Theme.Text,
-        PlaceholderColor3 = self.Theme.Muted,
-        ClearTextOnFocus = false,
-        BackgroundColor3 = self.Theme.SurfaceHover,
-        BorderSizePixel = 0,
-        Position = UDim2.fromOffset(0, 21),
-        Size = UDim2.new(1, 0, 0, 29),
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, holder)
-    addPadding(input, 9, 9, 0, 0)
-    corner(input, 5)
-    input.FocusLost:Connect(function(enterPressed) callback(options, input.Text, enterPressed) end)
-    return input
-end
-
-function Matcha:_createLabel(tab, options)
-    options = options or {}
-    local parent = self:_resolveParent(tab, options)
-    local label = makeText(parent, options.Text or options.Name or "Label", 12, self.Theme.Muted)
-    label.Size = UDim2.new(1, 0, 0, 20)
-    return label
-end
-
-function Matcha:Notify(options)
-    options = options or {}
-    local toast = make("Frame", {
-        AnchorPoint = Vector2.new(1, 1),
-        Position = UDim2.new(1, -18, 1, 30),
-        Size = UDim2.fromOffset(250, 65),
-        BackgroundColor3 = self.Theme.Surface,
-        BorderSizePixel = 0,
-        ZIndex = 20,
-    }, self.Gui)
-    corner(toast, 7)
-    stroke(toast, self.Theme.Border)
-    local title = makeText(toast, options.Title or "Matcha UI", 12, self.Theme.Text, Enum.Font.GothamBold)
-    title.Position = UDim2.fromOffset(12, 8)
-    title.Size = UDim2.new(1, -24, 0, 18)
-    local body = makeText(toast, options.Content or "", 11, self.Theme.Muted)
-    body.Position = UDim2.fromOffset(12, 29)
-    body.Size = UDim2.new(1, -24, 0, 25)
-    tween(toast, {Position = UDim2.new(1, -18, 1, -18)})
-    task.delay(options.Duration or 3, function()
-        if toast.Parent then
-            tween(toast, {Position = UDim2.new(1, -18, 1, 30)})
-            task.wait(0.2)
-            toast:Destroy()
-        end
-    end)
-end
-
-function Matcha:Destroy()
+function MatchaUI:Destroy()
     if self._destroyed then return end
     self._destroyed = true
-    for _, connection in ipairs(self._connections or {}) do
-        if connection.Connected then
-            connection:Disconnect()
-        end
-    end
-    table.clear(self._connections or {})
     if self.Gui then self.Gui:Destroy() end
 end
 
-function Matcha:CreateWindow(config)
-    return Matcha.new(config)
-end
-
-local PublicAPI = {}
-
-function PublicAPI:CreateWindow(config)
-    return Matcha.new(config)
-end
-
--- Also allow Matcha.CreateWindow({...}) with dot syntax.
-PublicAPI.CreateWindow = function(first, second)
-    local config = second or first
-    return Matcha.new(config)
-end
-
-return PublicAPI
+return MatchaUI
