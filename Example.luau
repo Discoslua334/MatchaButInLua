@@ -1,4 +1,4 @@
-localURCE_ SOURL = "YOUR_RAW_GITHUB_SOURCE_URL"
+localURCE_ SOURL = "https://raw.githubusercontent.com/Discoslua334/MatchaButInLua/refs/heads/main/Source.luau"
 local MatchaUI = loadstring(game:HttpGet(SOURCE_URL))()
 
 local Window = MatchaUI:CreateWindow({
